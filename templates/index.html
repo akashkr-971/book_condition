@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BookWorth — AI Resale Pricer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Design tokens ──────────────────────────────────────────────── */
+    :root {
+      --ink:       #1a1410;
+      --paper:     #f5f0e8;
+      --cream:     #ede7d9;
+      --amber:     #c8853a;
+      --amber-dim: #a06828;
+      --rust:      #8b3a2a;
+      --sage:      #4a6741;
+      --mist:      #8fa8a0;
+      --shadow:    rgba(26,20,16,0.12);
+      --mono:      'DM Mono', monospace;
+      --serif:     'Playfair Display', Georgia, serif;
+      --sans:      'DM Sans', system-ui, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--sans);
+      min-height: 100vh;
+      padding: 0 1rem 4rem;
+      /* Subtle paper texture via SVG noise */
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    }
+
+    /* ── Header ─────────────────────────────────────────────────────── */
+    header {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 3.5rem 0 2rem;
+      text-align: center;
+    }
+    .logo-mark {
+      width: 52px; height: 52px;
+      background: var(--ink);
+      border-radius: 4px;
+      display: inline-flex; align-items: center; justify-content: center;
+      margin-bottom: 1.25rem;
+    }
+    .logo-mark svg { width: 30px; height: 30px; fill: var(--paper); }
+    h1 {
+      font-family: var(--serif);
+      font-size: clamp(2rem, 5vw, 3rem);
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+    h1 span { color: var(--amber); }
+    .tagline {
+      margin-top: 0.6rem;
+      font-size: 0.95rem;
+      font-weight: 300;
+      color: var(--mist);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    /* ── Card ────────────────────────────────────────────────────────── */
+    .card {
+      max-width: 760px;
+      margin: 0 auto 1.5rem;
+      background: #fff;
+      border: 1px solid var(--cream);
+      border-radius: 12px;
+      padding: 2rem 2.25rem;
+      box-shadow: 0 2px 12px var(--shadow);
+    }
+    .card-label {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--mist);
+      margin-bottom: 1.1rem;
+    }
+
+    /* ── Drop zone ───────────────────────────────────────────────────── */
+    #drop-zone {
+      border: 2px dashed var(--cream);
+      border-radius: 8px;
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      background: var(--paper);
+      position: relative;
+    }
+    #drop-zone.drag-over {
+      border-color: var(--amber);
+      background: #fdf8f0;
+    }
+    #drop-zone input[type="file"] {
+      position: absolute; inset: 0;
+      opacity: 0; cursor: pointer; width: 100%; height: 100%;
+    }
+    .drop-icon {
+      font-size: 2.5rem;
+      margin-bottom: 0.75rem;
+      display: block;
+    }
+    .drop-text { font-weight: 500; font-size: 0.95rem; }
+    .drop-hint { font-size: 0.8rem; color: var(--mist); margin-top: 0.35rem; }
+
+    /* ── Preview grid ────────────────────────────────────────────────── */
+    #preview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+      gap: 0.75rem;
+      margin-top: 1.25rem;
+    }
+    .thumb {
+      aspect-ratio: 3/4;
+      border-radius: 6px;
+      overflow: hidden;
+      border: 1px solid var(--cream);
+      position: relative;
+    }
+    .thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .thumb .remove-btn {
+      position: absolute; top: 4px; right: 4px;
+      width: 20px; height: 20px;
+      background: rgba(26,20,16,0.65); color: #fff;
+      border-radius: 50%; border: none; cursor: pointer;
+      font-size: 0.7rem; display: flex; align-items: center; justify-content: center;
+    }
+
+    /* ── Base price input ────────────────────────────────────────────── */
+    .price-row {
+      display: flex; align-items: center; gap: 0.75rem; margin-top: 1.25rem;
+    }
+    .price-row label { font-size: 0.85rem; font-weight: 500; flex-shrink: 0; }
+    .price-row .currency {
+      font-family: var(--mono); font-size: 0.9rem;
+      color: var(--mist); flex-shrink: 0;
+    }
+    .price-row input[type="number"] {
+      width: 110px;
+      border: 1px solid var(--cream);
+      border-radius: 6px;
+      padding: 0.4rem 0.6rem;
+      font-family: var(--mono); font-size: 0.95rem;
+      color: var(--ink); background: var(--paper);
+      outline: none; transition: border-color 0.2s;
+    }
+    .price-row input[type="number"]:focus { border-color: var(--amber); }
+
+    /* ── Submit button ───────────────────────────────────────────────── */
+    #submit-btn {
+      margin-top: 1.5rem;
+      width: 100%;
+      padding: 0.85rem 1rem;
+      background: var(--ink);
+      color: var(--paper);
+      border: none; border-radius: 8px;
+      font-family: var(--serif); font-size: 1.05rem; font-weight: 700;
+      cursor: pointer;
+      letter-spacing: 0.01em;
+      transition: background 0.2s, transform 0.1s;
+    }
+    #submit-btn:hover { background: #2d2520; }
+    #submit-btn:active { transform: scale(0.99); }
+    #submit-btn:disabled { background: var(--mist); cursor: not-allowed; }
+
+    /* ── Loader ──────────────────────────────────────────────────────── */
+    #loader {
+      display: none;
+      text-align: center; padding: 1.5rem;
+    }
+    #loader.visible { display: block; }
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid var(--cream);
+      border-top-color: var(--amber);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 0.75rem;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loader-text { font-size: 0.85rem; color: var(--mist); }
+
+    /* ── Result panel ────────────────────────────────────────────────── */
+    #result-panel { display: none; }
+    #result-panel.visible { display: block; }
+
+    .result-price {
+      text-align: center; padding: 1rem 0;
+    }
+    .price-label {
+      font-family: var(--mono); font-size: 0.7rem;
+      letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--mist); margin-bottom: 0.4rem;
+    }
+    .price-value {
+      font-family: var(--serif); font-size: clamp(2.5rem, 8vw, 3.8rem);
+      font-weight: 900; color: var(--amber);
+    }
+    .price-base { font-size: 0.8rem; color: var(--mist); margin-top: 0.25rem; }
+
+    /* score bar */
+    .metrics { display: flex; gap: 1.5rem; margin: 1.5rem 0 1rem; flex-wrap: wrap; }
+    .metric { flex: 1; min-width: 120px; }
+    .metric-label {
+      font-family: var(--mono); font-size: 0.68rem;
+      letter-spacing: 0.1em; text-transform: uppercase;
+      color: var(--mist); margin-bottom: 0.4rem;
+    }
+    .metric-value { font-weight: 600; font-size: 1rem; margin-bottom: 0.35rem; }
+    .bar-track {
+      height: 6px; background: var(--cream); border-radius: 3px; overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%; border-radius: 3px;
+      background: linear-gradient(90deg, var(--amber-dim), var(--amber));
+      transition: width 0.6s cubic-bezier(.22,.61,.36,1);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.25rem 0.7rem;
+      border-radius: 20px;
+      font-size: 0.75rem; font-weight: 500;
+      background: var(--paper); border: 1px solid var(--cream);
+    }
+
+    /* feedback block */
+    .feedback-block {
+      border-left: 3px solid var(--amber);
+      padding: 0.75rem 1rem;
+      background: #fdf9f3;
+      border-radius: 0 6px 6px 0;
+      font-size: 0.9rem; line-height: 1.6;
+      margin: 1rem 0;
+    }
+
+    /* issues list */
+    .issues-list {
+      list-style: none;
+      display: flex; flex-wrap: wrap; gap: 0.4rem;
+      margin-top: 0.5rem;
+    }
+    .issues-list li {
+      background: var(--cream);
+      border-radius: 4px;
+      padding: 0.2rem 0.55rem;
+      font-size: 0.78rem;
+      font-family: var(--mono);
+    }
+    .no-issues { color: var(--sage); font-size: 0.85rem; font-weight: 500; }
+
+    /* raw JSON toggle */
+    details { margin-top: 1.25rem; }
+    summary {
+      cursor: pointer; font-size: 0.8rem; color: var(--mist);
+      font-family: var(--mono); user-select: none;
+    }
+    summary:hover { color: var(--ink); }
+    pre#raw-json {
+      margin-top: 0.75rem;
+      background: #1a1410;
+      color: #e8dcc8;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      line-height: 1.6;
+      overflow-x: auto;
+      white-space: pre-wrap;
+    }
+
+    /* error */
+    .error-box {
+      background: #fdf0ee; border: 1px solid #e8c0ba;
+      border-radius: 8px; padding: 1rem 1.25rem;
+      font-size: 0.9rem; color: var(--rust);
+    }
+    .error-box strong { display: block; margin-bottom: 0.25rem; }
+
+    /* divider */
+    hr { border: none; border-top: 1px solid var(--cream); margin: 1.25rem 0; }
+
+    footer {
+      max-width: 760px; margin: 0 auto;
+      text-align: center; font-size: 0.75rem; color: var(--mist);
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="logo-mark">
+      <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path d="M6 2h12a2 2 0 012 2v16a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2zm0 2v16h12V4H6zm2 3h8v2H8V7zm0 4h8v2H8v-2zm0 4h5v2H8v-2z"/>
+      </svg>
+    </div>
+    <h1>Book<span>Worth</span></h1>
+    <p class="tagline">AI-powered second-hand book pricer</p>
+  </header>
+
+  <!-- Upload Card -->
+  <div class="card">
+    <p class="card-label">Step 1 — Upload book images</p>
+
+    <div id="drop-zone">
+      <input type="file" id="file-input" accept="image/*" multiple />
+      <span class="drop-icon">📚</span>
+      <p class="drop-text">Drop images here or click to browse</p>
+      <p class="drop-hint">Upload 5–7 images · PNG, JPG, WEBP · Max 20 MB total</p>
+    </div>
+
+    <div id="preview-grid"></div>
+    <div class="price-row">
+      <label for="isbn">ISBN (optional)</label>
+      <input type="text" id="isbn" placeholder="Enter ISBN manually" />
+    </div>
+
+    <button id="submit-btn">Analyse &amp; Price →</button>
+  </div>
+
+  <!-- Loader -->
+  <div class="card" id="loader">
+    <div class="spinner"></div>
+    <p class="loader-text">Analysing book condition with AI…</p>
+  </div>
+
+  <!-- Result -->
+  <div class="card" id="result-panel">
+    <p class="card-label">Analysis Result</p>
+
+    <div class="result-price">
+      <p class="price-label">Recommended resale price</p>
+      <div class="price-value" id="res-price">—</div>
+      <p class="price-base" id="res-base-note"></p>
+    </div>
+
+    <hr />
+
+    <div class="metrics">
+      <div class="metric">
+        <p class="metric-label">Condition Score</p>
+        <p class="metric-value" id="res-score">—</p>
+        <div class="bar-track"><div class="bar-fill" id="bar-score" style="width:0%"></div></div>
+      </div>
+      <div class="metric">
+        <p class="metric-label">AI Confidence</p>
+        <p class="metric-value" id="res-conf">—</p>
+        <div class="bar-track"><div class="bar-fill" id="bar-conf" style="width:0%"></div></div>
+      </div>
+      <div class="metric" style="flex-grow:0; min-width:auto;">
+        <p class="metric-label">Grade</p>
+        <span class="badge" id="res-grade">—</span>
+      </div>
+    </div>
+
+    <p class="metric-label" style="margin-bottom:0.4rem">AI Feedback</p>
+    <div class="feedback-block" id="res-feedback"></div>
+
+    <p class="metric-label" style="margin-bottom:0.4rem">Detected Issues</p>
+    <div id="res-issues"></div>
+    <div id="res-metadata"></div>
+
+    <details>
+      <summary>▸ View raw JSON response</summary>
+      <pre id="raw-json"></pre>
+    </details>
+
+  </div>
+
+  <!-- Error (hidden initially, shown on failure) -->
+  <div class="card" id="error-panel" style="display:none;">
+    <div class="error-box">
+      <strong>Something went wrong</strong>
+      <span id="error-msg"></span>
+    </div>
+  </div>
+
+  <footer>
+    <p>BookWorth · AI Resale Engine · MVP Testing Interface</p>
+  </footer>
+
+<script>
+  // ── State ──────────────────────────────────────────────────────────────────
+  let selectedFiles = [];
+
+  // ── DOM refs ───────────────────────────────────────────────────────────────
+  const dropZone    = document.getElementById('drop-zone');
+  const fileInput   = document.getElementById('file-input');
+  const previewGrid = document.getElementById('preview-grid');
+  const submitBtn   = document.getElementById('submit-btn');
+  const loader      = document.getElementById('loader');
+  const resultPanel = document.getElementById('result-panel');
+  const errorPanel  = document.getElementById('error-panel');
+
+  // ── Drag & drop ────────────────────────────────────────────────────────────
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    addFiles([...e.dataTransfer.files]);
+  });
+  fileInput.addEventListener('change', () => addFiles([...fileInput.files]));
+
+  function addFiles(files) {
+    const images = files.filter(f => f.type.startsWith('image/'));
+    selectedFiles = [...selectedFiles, ...images].slice(0, 10); // cap at 10
+    renderPreviews();
+    fileInput.value = ''; // reset so same file can be re-added after removal
+  }
+
+  function renderPreviews() {
+    previewGrid.innerHTML = '';
+    selectedFiles.forEach((file, idx) => {
+      const url = URL.createObjectURL(file);
+      const wrapper = document.createElement('div');
+      wrapper.className = 'thumb';
+      wrapper.innerHTML = `
+        <img src="${url}" alt="Book image ${idx + 1}" />
+        <button class="remove-btn" data-idx="${idx}" title="Remove">✕</button>
+      `;
+      previewGrid.appendChild(wrapper);
+    });
+    previewGrid.querySelectorAll('.remove-btn').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        selectedFiles.splice(parseInt(btn.dataset.idx), 1);
+        renderPreviews();
+      });
+    });
+  }
+
+  // ── Condition label helper ─────────────────────────────────────────────────
+  function conditionLabel(score) {
+    if (score >= 0.90) return 'Mint / Like New';
+    if (score >= 0.75) return 'Very Good';
+    if (score >= 0.55) return 'Good';
+    if (score >= 0.35) return 'Fair';
+    return 'Poor';
+  }
+
+  // ── Submit ─────────────────────────────────────────────────────────────────
+  submitBtn.addEventListener('click', async () => {
+    if (selectedFiles.length === 0) {
+      alert('Please upload at least one book image.');
+      return;
+    }
+
+    // Reset UI
+    resultPanel.classList.remove('visible');
+    resultPanel.style.display = 'none';
+    errorPanel.style.display  = 'none';
+    loader.classList.add('visible');
+    submitBtn.disabled = true;
+
+    const formData = new FormData();
+    selectedFiles.forEach(f => formData.append('images', f));
+    const isbn = document.getElementById('isbn').value;
+    if (isbn) {
+      formData.append('isbn', isbn);
+    }
+
+    try {
+      const res  = await fetch('/analyze', { method: 'POST', body: formData });
+      const data = await res.json();
+
+      loader.classList.remove('visible');
+
+      if (!res.ok || data.error) {
+        showError(data.error || `HTTP ${res.status}`);
+        return;
+      }
+
+      renderResult(data);
+
+    } catch (err) {
+      loader.classList.remove('visible');
+      showError(err.message || 'Network error — is the server running?');
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  function renderResult(data) {
+      const condition = data.condition || {};
+      const score = condition.score ?? 0.7;
+      const conf = condition.confidence ?? 0.7;
+      const issues = condition.issues ?? [];
+      const price = data.final_price ?? 0;
+      const feedback = data.feedback ?? '';
+
+      const metadata = data.metadata || {};
+      const priceDetails = data.price_details || metadata.price_details || {};
+      const pricing = data.pricing || {};
+      const basePrice = data.base_price ?? metadata.base_price ?? priceDetails.amount_in_inr ?? 0;
+      const source = priceDetails.source ? ` · Source: ${priceDetails.source}` : '';
+      const originalCurrency = priceDetails.currency && priceDetails.currency !== 'INR'
+        ? ` · Printed: ${priceDetails.currency} ${Number(priceDetails.amount || 0).toLocaleString()}`
+        : '';
+      const resaleBase = pricing.resale_base_after_30_percent
+        ? ` · 30% base: ₹${Number(pricing.resale_base_after_30_percent).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+        : '';
+
+      // 💰 Price
+      document.getElementById('res-price').textContent =
+        `₹${Number(price).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+
+      document.getElementById('res-base-note').textContent =
+        `Base price: ₹${basePrice || 'N/A'} · ${data.images_analyzed} image(s) analysed`;
+
+      // 📊 Metrics
+      document.getElementById('res-base-note').textContent =
+        `Base price: INR ${basePrice ? Number(basePrice).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : 'N/A'}${originalCurrency}${resaleBase}${source} · ${data.images_analyzed} image(s) analysed`;
+
+      document.getElementById('res-score').textContent = `${(score * 100).toFixed(0)}%`;
+      document.getElementById('res-conf').textContent = `${(conf * 100).toFixed(0)}%`;
+      document.getElementById('bar-score').style.width = `${score * 100}%`;
+      document.getElementById('bar-conf').style.width = `${conf * 100}%`;
+      document.getElementById('res-grade').textContent = conditionLabel(score);
+
+      // 🧠 Feedback
+      document.getElementById('res-feedback').textContent =
+        feedback || 'No feedback provided.';
+
+      // ⚠️ Issues
+      const issuesEl = document.getElementById('res-issues');
+      if (issues.length === 0) {
+        issuesEl.innerHTML = '<p class="no-issues">✓ No issues detected</p>';
+      } else {
+        issuesEl.innerHTML =
+          `<ul class="issues-list">${issues.map(i => `<li>${i}</li>`).join('')}</ul>`;
+      }
+
+      // 📘 Metadata (NEW)
+      const metaEl = document.getElementById('res-metadata');
+      if (metadata && (metadata.title || metadata.author)) {
+        metaEl.innerHTML = `
+      <p><strong>Title:</strong> ${metadata.title || 'Unknown'}</p>
+      <p><strong>Author:</strong> ${metadata.author || 'Unknown'}</p>
+      <p><strong>Publisher:</strong> ${metadata.publisher || 'Unknown'}</p>
+    `;
+      } else {
+        metaEl.innerHTML = `<p class="no-meta">Metadata unavailable</p>`;
+      }
+
+      // 🧾 Raw JSON
+      document.getElementById('raw-json').textContent =
+        JSON.stringify(data, null, 2);
+
+      // Show panel
+      resultPanel.style.display = 'block';
+      resultPanel.classList.add('visible');
+      resultPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+  function showError(msg) {
+    document.getElementById('error-msg').textContent = msg;
+    errorPanel.style.display = 'block';
+    errorPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+</script>
+</body>
+</html>
